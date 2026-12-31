@@ -54,7 +54,7 @@ class MainActivity : Activity() {
             ): WebResourceResponse? {
                 val uri = request?.url ?: return null
                 if (uri.host != VIRTUAL_HOST) return null
-                val rawPath = uri.path?.trimStart('/').ifEmpty { "index.html" } ?: "index.html"
+                val rawPath = (uri.path ?: "").trimStart('/').ifEmpty { "index.html" }
                 val assetPath = "www/$rawPath"
                 return try {
                     val stream = assets.open(assetPath)
