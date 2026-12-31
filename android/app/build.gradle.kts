@@ -4,21 +4,20 @@ plugins {
 }
 
 android {
-    namespace = "az.bakubus.simulator"
+    namespace = "com.bakubus.simulator.ultimate"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "az.bakubus.simulator"
-        minSdk = 24
-        targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1-ultimate"
+        applicationId = "com.bakubus.simulator.ultimate"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 3
+        versionName = "1.0.2"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            isDebuggable = false
         }
         debug {
             isMinifyEnabled = false
@@ -34,6 +33,12 @@ android {
         jvmTarget = "21"
     }
 
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
     lint {
         abortOnError = false
         checkReleaseBuilds = false
@@ -41,5 +46,5 @@ android {
 }
 
 dependencies {
-    // Pure Android SDK WebView + WebGL 2.0 host — zero external library bloat
+    implementation("androidx.core:core-ktx:1.13.1")
 }

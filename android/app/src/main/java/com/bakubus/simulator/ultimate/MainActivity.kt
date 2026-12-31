@@ -1,4 +1,4 @@
-package az.bakubus.simulator
+package com.bakubus.simulator.ultimate
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -46,7 +46,6 @@ class MainActivity : Activity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
-        // Serve bundled Vite WebGL 2.0 assets cleanly from assets/www over a secure virtual origin
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 view: WebView?,
@@ -65,7 +64,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Support Android system file picker for local MP3 music & JSON save import!
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 webView: WebView?,

@@ -1,7 +1,7 @@
 # BAKU BUS SIMULATOR — ULTIMATE COMPLETE EDITION
 
 > ### 📲 СКАЧАТЬ ANDROID APK (ПРЯМАЯ ССЫЛКА)
-> **[⬇️ Скачать BakuBusSimulator-v1.0.1.apk (Android 7.0–15, офлайн)](https://github.com/elmirpasaew4-cell/baku-bus-simulator/releases/download/v1.0.1/BakuBusSimulator-v1.0.1.apk)**
+> **[⬇️ Скачать BakuBusSimulator-v1.0.2-debug.apk (Android 8.0–15, офлайн)](https://github.com/elmirpasaew4-cell/baku-bus-simulator/releases/download/v1.0.2/BakuBusSimulator-v1.0.2-debug.apk)**
 > *(Важно: скачивайте именно файл `.apk` по ссылке выше, а НЕ «Code → Download ZIP» и НЕ «Source code.zip»!)*
 
 Полноценный 3D-симулятор городских, пригородных и междугородних автобусов Баку (Азербайджан) на **WebGL 2.0 / Three.js + TypeScript**, готовый к запуску на ПК (клавиатура + мышь) и упаковке в **Android APK** (сенсорные педали, WebView WebGL 2.0, адаптация под мобильную производительность).
