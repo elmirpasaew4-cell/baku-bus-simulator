@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#080d18" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c4122e'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3EB%3C/text%3E%3C/svg%3E" />
+    <title>Baku Bus Simulator — Ultimate Complete Edition</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D WebGL 2.0 Viewport -->
+      <canvas id="sim-canvas" aria-label="Baku Bus Simulator 3D Viewport"></canvas>
+
+      <!-- Top Transit Telemetry & Quick Menu Bar -->
+      <header class="hud-top" aria-label="Панель маршрута и меню">
+        <div class="hud-brand-pill">
+          <span class="route-badge" id="hud-route-num">5</span>
+          <div class="route-meta">
+            <div class="route-title" id="hud-route-dest">N. Nərimanov → 20-ci Sahə</div>
+            <div class="route-sub" id="hud-bus-title">BYD K9UD / B12E01 • #67441 • 77-JR-658</div>
+          </div>
+        </div>
+
+        <div class="hud-next-stop" id="hud-next-stop-box">
+          <span class="label">NÖVBƏTİ DAYANACAQ</span>
+          <strong id="hud-next-stop">28 May m/st</strong>
+          <span class="dist" id="hud-stop-dist">120 m</span>
+        </div>
+
+        <nav class="hud-quick-actions" aria-label="Разделы симулятора">
+          <button type="button" class="hud-btn accent" data-open-tab="config">⚙ Конфигуратор</button>
+          <button type="button" class="hud-btn" data-open-tab="led">📟 Табло LED</button>
+          <button type="button" class="hud-btn" data-open-tab="fleet">🚌 Автопарк</button>
+          <button type="button" class="hud-btn" data-open-tab="routes">🗺 Маршруты</button>
+          <button type="button" class="hud-btn" data-open-tab="bakucard">💳 BakıKart</button>
+          <button type="button" class="hud-btn" data-open-tab="mp3">🎵 MP3</button>
+          <button type="button" class="hud-btn" data-open-tab="depot">🏭 Депо</button>
+          <button type="button" class="hud-btn" data-open-tab="modes">🎮 Режимы</button>
+        </nav>
+      </header>
+
+      <!-- Top-Right Live Baku GPS Minimap & Environment Strip -->
+      <aside class="hud-minimap-wrap" aria-label="Карта Баку и статус">
+        <canvas id="minimap-canvas" width="210" height="175" aria-label="GPS карта Баку"></canvas>
+        <div class="minimap-meta">
+          <span id="hud-district">📍 28 May</span>
+          <span id="hud-mode-badge">Real Route</span>
+        </div>
+        <div class="minimap-quick-row">
+          <button type="button" class="mini-btn" id="btn-cycle-camera" title="Сменить камеру (C)">🎥 Камера</button>
+          <button type="button" class="mini-btn" id="btn-quick-time" title="Время суток">☀ День</button>
+          <button type="button" class="mini-btn" id="btn-quick-weather" title="Погода">🌤 Ясно</button>
+          <button type="button" class="mini-btn" id="btn-quick-save" title="Сохранить">💾</button>
+        </div>
+      </aside>
+
+      <!-- Announcement & Status Toast Stack -->
+      <div class="hud-banner-area" aria-live="polite">
+        <div class="announce-pill hidden" id="hud-announcement"></div>
+        <div class="depot-pill hidden" id="hud-depot-banner"></div>
+      </div>
+
+      <!-- Bottom Cockpit HUD: Doors, Switches, Telemetry Cluster, Touch Pedals -->
+      <section class="hud-bottom" aria-label="Управление автобусом">
+        <!-- Left Cluster: Individual Door Controls + Lights/Blinkers -->
+        <div class="hud-panel hud-doors-panel">
+          <div class="panel-mini-title">
+            <span>ДВЕРИ / QAPILAR</span>
+            <span id="hud-door-mode-tag" class="tag">Ручной</span>
+          </div>
+          <div class="door-btn-row" id="hud-door-buttons">
+            <!-- Populated dynamically per model (1..4 doors + ALL) -->
+          </div>
+          <div class="switch-row">
+            <button type="button" class="sw-btn" id="btn-blinker-left" aria-label="Левый поворотник">◀ Q</button>
+            <button type="button" class="sw-btn" id="btn-hazard" aria-label="Аварийная сигнализация">⚠ H</button>
+            <button type="button" class="sw-btn" id="btn-blinker-right" aria-label="Правый поворотник">E ▶</button>
+            <button type="button" class="sw-btn" id="btn-headlights" aria-label="Фары">💡 L</button>
+            <button type="button" class="sw-btn" id="btn-cabin-lights" aria-label="Свет салона">🛋</button>
+            <button type="button" class="sw-btn" id="btn-wipers" aria-label="Дворники">🌧</button>
+            <button type="button" class="sw-btn" id="btn-kneel" aria-label="Наклон кузова">⬇</button>
+            <button type="button" class="sw-btn" id="btn-horn" aria-label="Сигнал">📯</button>
+          </div>
+        </div>
+
+        <!-- Center Cluster: Live Speed, Gear, Energy, Air, Passengers, Warnings -->
+        <div class="hud-panel hud-cluster-panel">
+          <div class="cluster-top">
+            <div class="speed-readout">
+              <span class="speed-val" id="hud-speed">0</span>
+              <span class="speed-unit">km/h</span>
+            </div>
+            <div class="gear-selector" role="group" aria-label="Селектор передач">
+              <button type="button" class="gear-btn" data-gear="R">R</button>
+              <button type="button" class="gear-btn" data-gear="N">N</button>
+              <button type="button" class="gear-btn active" data-gear="D">D</button>
+            </div>
+            <div class="cluster-metrics">
+              <div><span id="hud-energy-label">⚡ BAT</span> <strong id="hud-energy-val">92%</strong></div>
+              <div><span>💨 AIR</span> <strong id="hud-air-val">8.6 bar</strong></div>
+              <div><span>👥 PAX</span> <strong id="hud-pax-val">0/85</strong></div>
+              <div><span>💰 AZN</span> <strong id="hud-azn-val">3500 ₼</strong></div>
+            </div>
+          </div>
+          <div class="cluster-warnings" id="hud-warnings">
+            <span class="ok">СИСТЕМА ГОТОВА • W/S ГАЗ/ТОРМОЗ • A/D РУЛЬ • 1-4 ДВЕРИ • C КАМЕРА</span>
+          </div>
+        </div>
+
+        <!-- Right Cluster: Quick Tap BakuCard, Stop Advance, Handbrake, MP3 Mini -->
+        <div class="hud-panel hud-right-panel">
+          <div class="quick-ops-row">
+            <button type="button" class="op-btn primary" id="btn-quick-tap-card">💳 Валидатор BakıKart</button>
+            <button type="button" class="op-btn" id="btn-handbrake">🅿 Ручник (Space)</button>
+            <button type="button" class="op-btn" id="btn-announce-stop">📢 Объявить остановку</button>
+            <button type="button" class="op-btn" id="btn-mp3-quick">▶ MP3</button>
+          </div>
+          <div class="mp3-mini-bar" id="hud-mp3-mini">🎵 Bakı Axşamı (Пауза)</div>
+        </div>
+      </section>
+
+      <!-- On-Screen Touch Driving Controls for Android / Mobile / Tablet -->
+      <div class="touch-controls hidden" id="touch-controls" aria-label="Сенсорное управление">
+        <div class="touch-steer">
+          <button type="button" class="touch-pad" id="touch-left" aria-label="Руль влево">◀</button>
+          <button type="button" class="touch-pad" id="touch-right" aria-label="Руль вправо">▶</button>
+        </div>
+        <div class="touch-pedals">
+          <button type="button" class="touch-pedal brake" id="touch-brake" aria-label="Тормоз">ТОРМОЗ</button>
+          <button type="button" class="touch-pedal gas" id="touch-gas" aria-label="Газ">ГАЗ</button>
+        </div>
+      </div>
+
+      <!-- Native Modal Command Center (<dialog>) — Modern Web Guidance Compliant -->
+      <dialog id="hub-dialog" closedby="any" aria-labelledby="hub-dialog-title">
+        <div class="dialog-shell">
+          <header class="dialog-header">
+            <div>
+              <h1 id="hub-dialog-title">BAKU BUS SIMULATOR — ЦЕНТР УПРАВЛЕНИЯ</h1>
+              <p class="dialog-sub">Полная настройка автопарка, табло, дверей, BakıKart, MP3 и депо Zığ</p>
+            </div>
+            <button type="button" class="close-dialog-btn" id="btn-close-hub" aria-label="Закрыть меню">✕ Закрыть (Esc)</button>
+          </header>
+
+          <div class="dialog-tabs" role="tablist" aria-label="Вкладки центра управления">
+            <button type="button" role="tab" class="tab-btn active" data-tab="config">⚙ Конфигуратор</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="led">📟 LED Табло</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="fleet">🚌 Автопарк (39)</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="routes">🗺 Маршруты (14)</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="bakucard">💳 BakıKart</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="mp3">🎵 MP3 Плеер</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="depot">🏭 Депо Zığ</button>
+            <button type="button" role="tab" class="tab-btn" data-tab="modes">🎮 Режимы & Графика</button>
+          </div>
+
+          <div class="dialog-body" id="hub-dialog-body">
+            <!-- Dynamically rendered interactive tab panels -->
+          </div>
+        </div>
+      </dialog>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

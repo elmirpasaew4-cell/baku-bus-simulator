@@ -1,0 +1,43 @@
+name: Build WebGL 2.0 & Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-web-and-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies, run tests, and build WebGL 2.0 bundle
+        run: |
+          npm ci
+          npm test
+          npm run android:sync
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.8
+
+      - name: Build Android Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload WebGL dist & Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: baku-bus-simulator-builds
+          path: |
+            dist/
+            android/app/build/outputs/apk/debug/app-debug.apk

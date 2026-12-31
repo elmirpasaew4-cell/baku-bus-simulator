@@ -1,0 +1,25 @@
+{
+  "name": "baku-bus-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Baku Bus Simulator — Ultimate Complete Edition (3D WebGL 2.0 / Three.js + Android APK Ready)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "android:sync": "npm run build && mkdir -p android/app/src/main/assets/www && rm -rf android/app/src/main/assets/www/* && cp -r dist/* android/app/src/main/assets/www/"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}
