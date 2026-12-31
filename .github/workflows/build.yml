@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-web-and-apk:
     runs-on: ubuntu-latest
@@ -34,10 +37,25 @@ jobs:
         working-directory: android
         run: gradle assembleDebug --no-daemon
 
+      - name: Copy named APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk baku-bus-simulator-v1.0.0.apk
+
       - name: Upload WebGL dist & Android APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: baku-bus-simulator-builds
           path: |
             dist/
-            android/app/build/outputs/apk/debug/app-debug.apk
+            baku-bus-simulator-v1.0.0.apk
+
+      - name: Attach APK to GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 baku-bus-simulator-v1.0.0.apk --clobber
+          else
+            gh release create v1.0.0 baku-bus-simulator-v1.0.0.apk \
+              --title "Baku Bus Simulator v1.0.0 — Android APK" \
+              --notes "Готовый подписанный Android APK для Baku Bus Simulator — Ultimate Complete Edition."
+          fi
