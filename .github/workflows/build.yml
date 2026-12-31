@@ -38,20 +38,20 @@ jobs:
         run: gradle assembleDebug --stacktrace --no-daemon
 
       - name: Rename APK for direct phone install
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk BakuBusSimulator-v1.0.2-debug.apk
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk BakuBusSimulator-v1.0.3-debug.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: baku-bus-simulator-apk-v1.0.2
-          path: BakuBusSimulator-v1.0.2-debug.apk
+          name: baku-bus-simulator-apk-v1.0.3
+          path: BakuBusSimulator-v1.0.3-debug.apk
 
-      - name: Publish direct APK to GitHub Release v1.0.2
+      - name: Publish direct APK to GitHub Release v1.0.3
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v1.0.2 --yes || true
-          git push origin :refs/tags/v1.0.2 || true
-          gh release create v1.0.2 BakuBusSimulator-v1.0.2-debug.apk \
-            --title "Baku Bus Simulator — Ultimate Complete Edition v1.0.2 (Android APK)" \
-            --notes "Установочный APK для Android 8.0–15 (собран стандартным Gradle assembleDebug, новый пакет com.bakubus.simulator.ultimate, без конфликтов подписей)."
+          gh release delete v1.0.3 --yes || true
+          git push origin :refs/tags/v1.0.3 || true
+          gh release create v1.0.3 BakuBusSimulator-v1.0.3-debug.apk \
+            --title "Baku Bus Simulator — Ultimate Complete Edition v1.0.3 (Mobile HUD + Touch Controls)" \
+            --notes "Полная адаптация под смартфоны Android: чистый обзор 3D-сцены (>80% экрана свободно), компактная верхняя строка телеметрии, мультитач-педали ГАЗ/ТОРМОЗ, переключение кнопок поворота и сенсорного руля с автовозвратом, сворачиваемый пульт и закреплённый ключ подписи для будущих обновлений."

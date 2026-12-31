@@ -8,11 +8,20 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.bakubus.simulator.ultimate"
+        applicationId = "com.bakubus.simulator.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("bakubus-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
@@ -21,6 +30,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

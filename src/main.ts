@@ -82,6 +82,12 @@ class BakuBusSimulatorApp {
   // Live driving switch states
   private keys = new Set<string>();
   private touchState = { gas: false, brake: false, left: false, right: false };
+  private touchWheelActive = false;
+  private touchWheelSteer = 0; // -1 (right) .. +1 (left)
+  private touchWheelPointerId: number | null = null;
+  private touchWheelCenterX = 0;
+  private touchWheelCenterY = 0;
+  private touchWheelLastAngle = 0;
   private leftBlinker = false;
   private rightBlinker = false;
   private hazardLights = false;
@@ -100,6 +106,7 @@ class BakuBusSimulatorApp {
   private lastFrameTs = performance.now();
   private hudUpdateAccum = 0;
   private pointerDragging = false;
+  private dragPointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
 
@@ -107,12 +114,12 @@ class BakuBusSimulatorApp {
     this.canvas = document.getElementById('sim-canvas') as HTMLCanvasElement;
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: this.graphicsQuality !== 'mobile',
+      antialias: true,
       powerPreference: 'high-performance',
     });
     this.applyRendererQuality();
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
 
@@ -141,7 +148,7 @@ class BakuBusSimulatorApp {
     this.weatherSystem = new WeatherSystem(this.scene, this.graphicsQuality);
     this.cameraSystem = new CameraSystem(window.innerWidth / Math.max(1, window.innerHeight));
 
-    this.soundSystem = new SoundSystem((textAz) => this.showBanner(textAz, 5.5));
+    this.soundSystem = new SoundSystem((textAz) => this.showBanner(textAz, 4.2));
     this.soundSystem.setVolume(this.soundVolume);
 
     this.displaySystem = new DestinationDisplaySystem(this.routeSystem.getActiveRoute());
@@ -321,8 +328,8 @@ class BakuBusSimulatorApp {
   }
 
   private detectInitialQuality(): GraphicsQuality {
-    const isCoarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-    return isCoarse ? 'mobile' : 'high';
+    const isMobile = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || window.innerHeight <= 540);
+    return isMobile ? 'mobile' : 'high';
   }
 
   private applyRendererQuality(): void {
@@ -330,10 +337,8 @@ class BakuBusSimulatorApp {
       this.graphicsQuality === 'ultra'
         ? 2
         : this.graphicsQuality === 'high'
-          ? 1.5
-          : this.graphicsQuality === 'medium'
-            ? 1.25
-            : 1;
+          ? 1.75
+          : 1.5;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = this.graphicsQuality !== 'mobile';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -349,8 +354,11 @@ class BakuBusSimulatorApp {
   private updateTouchVisibility(): void {
     const el = document.getElementById('touch-controls');
     if (!el) return;
-    const isCoarse = window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 860;
-    const show = this.touchOverride === 'on' || (this.touchOverride === 'auto' && isCoarse);
+    const isMobileViewport =
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.innerWidth <= 980 ||
+      window.innerHeight <= 540;
+    const show = this.touchOverride === 'on' || (this.touchOverride === 'auto' && isMobileViewport);
     el.classList.toggle('hidden', !show);
   }
 
@@ -514,47 +522,74 @@ class BakuBusSimulatorApp {
       this.keys.delete(e.code);
     });
 
-    // Pointer drag orbit & wheel zoom on 3D canvas
+    // Pointer drag orbit & wheel zoom on 3D canvas (isolated by pointerId so multi-touch controls never clash)
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.dragPointerId !== null) return;
+      this.dragPointerId = e.pointerId;
       this.pointerDragging = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     });
     window.addEventListener('pointermove', (e) => {
-      if (!this.pointerDragging) return;
+      if (!this.pointerDragging || e.pointerId !== this.dragPointerId) return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
       this.cameraSystem.handlePointerDrag(dx, dy);
     });
-    window.addEventListener('pointerup', () => {
+    const endCanvasDrag = (e: PointerEvent) => {
+      if (e.pointerId !== this.dragPointerId) return;
       this.pointerDragging = false;
-    });
+      this.dragPointerId = null;
+    };
+    window.addEventListener('pointerup', endCanvasDrag);
+    window.addEventListener('pointercancel', endCanvasDrag);
     this.canvas.addEventListener('wheel', (e) => {
       this.cameraSystem.handleZoom(e.deltaY);
     }, { passive: true });
 
-    // HUD Quick Buttons
-    document.getElementById('btn-cycle-camera')?.addEventListener('click', () => {
+    // Shared Action Helpers (used by Desktop HUD and Mobile Landscape HUD)
+    const cycleCamera = () => {
       const next = this.cameraSystem.cycleMode(this.busRig.root.position, this.physicsSystem.getState().heading);
       this.showBanner(`🎥 ${CAMERA_MODE_LABELS[next]}`, 2.0);
-    });
-    document.getElementById('btn-quick-time')?.addEventListener('click', () => {
+    };
+    const cycleTime = () => {
       const order: TimeOfDayPreset[] = ['dawn', 'day', 'sunset', 'night'];
       const next = order[(order.indexOf(this.weatherSystem.getTimePreset()) + 1) % order.length];
       this.weatherSystem.setTimePreset(next);
       if (next === 'night' || next === 'sunset') this.headlights = true;
       this.syncQuickEnvButtons();
-    });
-    document.getElementById('btn-quick-weather')?.addEventListener('click', () => {
+    };
+    const cycleWeather = () => {
       const order: WeatherType[] = ['clear', 'cloudy', 'fog', 'rain'];
       const next = order[(order.indexOf(this.weatherSystem.getWeather()) + 1) % order.length];
       this.weatherSystem.setWeather(next);
       this.mapSystem.setRoadWetness(this.weatherSystem.getRoadWetness());
       this.wipersActive = next === 'rain';
       this.syncQuickEnvButtons();
-    });
+    };
+    const quickTapCard = () => {
+      const card = this.bakuCardSystem.getActiveCard();
+      const route = this.routeSystem.getActiveRoute();
+      const stop = this.routeSystem.getCurrentStop()?.nameAz ?? 'Bakı';
+      const res = this.bakuCardSystem.validateCardTap(card.id, route.number, stop);
+      this.showBanner(`💳 BakıKart: ${res.accepted ? '✅ ' : '❌ '}${res.reason} (${res.remainingAzn.toFixed(2)} AZN)`, 2.8);
+    };
+    const toggleMp3Quick = () => {
+      const st = this.mp3System.getState();
+      if (st.isPlaying) this.mp3System.pause();
+      else this.mp3System.play();
+    };
+    const toggleHandbrake = () => {
+      this.handbrake = !this.handbrake;
+      this.soundSystem.playPneumaticBrakeRelease();
+    };
+
+    // Desktop HUD Quick Buttons
+    document.getElementById('btn-cycle-camera')?.addEventListener('click', cycleCamera);
+    document.getElementById('btn-quick-time')?.addEventListener('click', cycleTime);
+    document.getElementById('btn-quick-weather')?.addEventListener('click', cycleWeather);
     document.getElementById('btn-quick-save')?.addEventListener('click', () => this.saveGameToStorage());
 
     document.getElementById('btn-blinker-left')?.addEventListener('click', () => {
@@ -584,75 +619,171 @@ class BakuBusSimulatorApp {
       this.soundSystem.playHorn();
     });
 
-    document.querySelectorAll('.gear-btn').forEach((b) => {
+    document.querySelectorAll('.gear-btn, .t-gear-btn[data-gear]').forEach((b) => {
       b.addEventListener('click', () => {
         const g = (b as HTMLElement).dataset.gear as 'D' | 'N' | 'R';
-        this.physicsSystem.setGear(g);
+        if (g) this.physicsSystem.setGear(g);
       });
     });
 
-    document.getElementById('btn-handbrake')?.addEventListener('click', () => {
-      this.handbrake = !this.handbrake;
-      this.soundSystem.playPneumaticBrakeRelease();
-    });
-    document.getElementById('btn-quick-tap-card')?.addEventListener('click', () => {
-      const card = this.bakuCardSystem.getActiveCard();
-      const route = this.routeSystem.getActiveRoute();
-      const stop = this.routeSystem.getCurrentStop()?.nameAz ?? 'Bakı';
-      const res = this.bakuCardSystem.validateCardTap(card.id, route.number, stop);
-      this.showBanner(`💳 BakıKart: ${res.accepted ? '✅ ' : '❌ '}${res.reason} (${res.remainingAzn.toFixed(2)} AZN)`, 2.8);
-    });
+    document.getElementById('btn-handbrake')?.addEventListener('click', toggleHandbrake);
+    document.getElementById('touch-handbrake')?.addEventListener('click', toggleHandbrake);
+    document.getElementById('btn-quick-tap-card')?.addEventListener('click', quickTapCard);
     document.getElementById('btn-announce-stop')?.addEventListener('click', () => {
       const stop = this.routeSystem.getCurrentStop();
       if (stop) this.soundSystem.announceStopAzerbaijani(stop.nameAz, true);
     });
-    document.getElementById('btn-mp3-quick')?.addEventListener('click', () => {
-      const st = this.mp3System.getState();
-      if (st.isPlaying) this.mp3System.pause();
-      else this.mp3System.play();
+    document.getElementById('btn-mp3-quick')?.addEventListener('click', toggleMp3Quick);
+
+    // Mobile Top Bar & Collapsible Subbar Controls
+    document.getElementById('m-btn-camera')?.addEventListener('click', cycleCamera);
+    document.getElementById('m-btn-env')?.addEventListener('click', cycleTime);
+    document.getElementById('m-btn-weather-cycle')?.addEventListener('click', cycleWeather);
+    document.getElementById('m-btn-card')?.addEventListener('click', quickTapCard);
+    document.getElementById('m-btn-mp3')?.addEventListener('click', toggleMp3Quick);
+
+    const mapToggleBtn = document.getElementById('m-btn-map-toggle');
+    mapToggleBtn?.addEventListener('click', () => {
+      const wrap = document.getElementById('hud-minimap-wrap');
+      if (!wrap) return;
+      const hidden = wrap.classList.toggle('hidden');
+      mapToggleBtn.classList.toggle('active', !hidden);
     });
 
-    // Touch controls hold bindings for Android / Tablets
+    const swToggleBtn = document.getElementById('m-btn-switches-toggle');
+    swToggleBtn?.addEventListener('click', () => {
+      const drawer = document.getElementById('mobile-switch-drawer');
+      if (!drawer) return;
+      const hidden = drawer.classList.toggle('hidden');
+      swToggleBtn.classList.toggle('active', !hidden);
+    });
+
+    const steerModeBtn = document.getElementById('m-btn-steer-mode');
+    steerModeBtn?.addEventListener('click', () => {
+      this.touchWheelActive = !this.touchWheelActive;
+      this.touchWheelSteer = 0;
+      this.touchWheelPointerId = null;
+      this.touchState.left = false;
+      this.touchState.right = false;
+      document.getElementById('touch-steer-buttons')?.classList.toggle('hidden', this.touchWheelActive);
+      document.getElementById('touch-wheel-wrap')?.classList.toggle('hidden', !this.touchWheelActive);
+      steerModeBtn.classList.toggle('active', this.touchWheelActive);
+      steerModeBtn.textContent = this.touchWheelActive ? '◀▶ Кнопки' : '🎡 Руль';
+      const wheelEl = document.getElementById('touch-wheel');
+      if (wheelEl) wheelEl.style.transform = 'rotate(0deg)';
+      this.showBanner(this.touchWheelActive ? '🎡 Режим руля: крутите сенсорный руль' : '◀▶ Режим кнопок поворота', 2.0);
+    });
+
+    document.querySelectorAll('#mobile-switch-drawer [data-proxy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = (btn as HTMLElement).dataset.proxy;
+        if (targetId) document.getElementById(targetId)?.click();
+      });
+    });
+
+    // Multi-touch pointer-captured hold bindings (steering + pedals can be held simultaneously!)
     const bindHold = (id: string, key: keyof typeof this.touchState) => {
       const el = document.getElementById(id);
       if (!el) return;
-      const onDown = (e: Event) => { e.preventDefault(); this.touchState[key] = true; };
-      const onUp = (e: Event) => { e.preventDefault(); this.touchState[key] = false; };
+      let activePtr: number | null = null;
+      const onDown = (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        activePtr = e.pointerId;
+        try { el.setPointerCapture(e.pointerId); } catch { /* noop */ }
+        this.touchState[key] = true;
+        el.classList.add('pressed');
+      };
+      const onUp = (e: PointerEvent) => {
+        if (activePtr !== null && e.pointerId !== activePtr) return;
+        e.preventDefault();
+        activePtr = null;
+        this.touchState[key] = false;
+        el.classList.remove('pressed');
+      };
       el.addEventListener('pointerdown', onDown);
       el.addEventListener('pointerup', onUp);
-      el.addEventListener('pointerleave', onUp);
       el.addEventListener('pointercancel', onUp);
+      el.addEventListener('lostpointercapture', onUp);
     };
     bindHold('touch-gas', 'gas');
     bindHold('touch-brake', 'brake');
     bindHold('touch-left', 'left');
     bindHold('touch-right', 'right');
+
+    // Interactive Multi-Touch Rotary Steering Wheel (#touch-wheel)
+    const wheelEl = document.getElementById('touch-wheel');
+    if (wheelEl) {
+      let lastWheelClientX = 0;
+      wheelEl.addEventListener('pointerdown', (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = wheelEl.getBoundingClientRect();
+        this.touchWheelCenterX = rect.left + rect.width / 2;
+        this.touchWheelCenterY = rect.top + rect.height / 2;
+        this.touchWheelLastAngle = Math.atan2(e.clientY - this.touchWheelCenterY, e.clientX - this.touchWheelCenterX);
+        lastWheelClientX = e.clientX;
+        this.touchWheelPointerId = e.pointerId;
+        try { wheelEl.setPointerCapture(e.pointerId); } catch { /* noop */ }
+      });
+      wheelEl.addEventListener('pointermove', (e: PointerEvent) => {
+        if (e.pointerId !== this.touchWheelPointerId) return;
+        e.preventDefault();
+        const dxCenter = e.clientX - this.touchWheelCenterX;
+        const dyCenter = e.clientY - this.touchWheelCenterY;
+        const dist = Math.hypot(dxCenter, dyCenter);
+        if (dist >= 12) {
+          const angle = Math.atan2(dyCenter, dxCenter);
+          let delta = angle - this.touchWheelLastAngle;
+          if (delta > Math.PI) delta -= Math.PI * 2;
+          if (delta < -Math.PI) delta += Math.PI * 2;
+          this.touchWheelLastAngle = angle;
+          this.touchWheelSteer = THREE.MathUtils.clamp(this.touchWheelSteer - delta / 2.2, -1, 1);
+        } else {
+          const dx = e.clientX - lastWheelClientX;
+          this.touchWheelSteer = THREE.MathUtils.clamp(this.touchWheelSteer - dx / 75, -1, 1);
+        }
+        lastWheelClientX = e.clientX;
+        wheelEl.style.transform = `rotate(${(-this.touchWheelSteer * 165).toFixed(1)}deg)`;
+      });
+      const releaseWheel = (e: PointerEvent) => {
+        if (e.pointerId !== this.touchWheelPointerId) return;
+        this.touchWheelPointerId = null;
+      };
+      wheelEl.addEventListener('pointerup', releaseWheel);
+      wheelEl.addEventListener('pointercancel', releaseWheel);
+      wheelEl.addEventListener('lostpointercapture', releaseWheel);
+    }
   }
 
   private rebuildDoorHudButtons(): void {
-    const container = document.getElementById('hud-door-buttons');
-    if (!container) return;
     const states = this.doorController.getStates();
-    container.innerHTML = `
-      ${states.map((d) => `<button type="button" class="door-btn" data-door-id="${d.id}">D${d.id}</button>`).join('')}
-      <button type="button" class="door-btn" data-door-all="1">ВСЕ (0)</button>
-    `;
+    const wireContainer = (container: HTMLElement | null, allLabel: string) => {
+      if (!container) return;
+      container.innerHTML = `
+        ${states.map((d) => `<button type="button" class="door-btn" data-door-id="${d.id}">D${d.id}</button>`).join('')}
+        <button type="button" class="door-btn" data-door-all="1">${allLabel}</button>
+      `;
 
-    container.querySelectorAll('[data-door-id]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const id = parseInt((b as HTMLElement).dataset.doorId!, 10);
-        const ok = this.doorController.toggleDoor(id, this.physicsSystem.getState().speedKmh);
-        if (!ok) this.showBanner('⚠ Остановите автобус (<5 км/ч), чтобы открыть двери!', 2.2);
+      container.querySelectorAll('[data-door-id]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = parseInt((b as HTMLElement).dataset.doorId!, 10);
+          const ok = this.doorController.toggleDoor(id, this.physicsSystem.getState().speedKmh);
+          if (!ok) this.showBanner('⚠ Остановите автобус (<5 км/ч), чтобы открыть двери!', 2.2);
+        });
       });
-    });
-    container.querySelector('[data-door-all]')?.addEventListener('click', () => {
-      const spd = this.physicsSystem.getState().speedKmh;
-      if (this.doorController.isAnyDoorOpen()) this.doorController.closeAll();
-      else {
-        const ok = this.doorController.openAll(spd);
-        if (!ok) this.showBanner('⚠ Остановите автобус (<5 км/ч), чтобы открыть двери!', 2.2);
-      }
-    });
+      container.querySelector('[data-door-all]')?.addEventListener('click', () => {
+        const spd = this.physicsSystem.getState().speedKmh;
+        if (this.doorController.isAnyDoorOpen()) this.doorController.closeAll();
+        else {
+          const ok = this.doorController.openAll(spd);
+          if (!ok) this.showBanner('⚠ Остановите автобус (<5 км/ч), чтобы открыть двери!', 2.2);
+        }
+      });
+    };
+
+    wireContainer(document.getElementById('hud-door-buttons'), 'ВСЕ (0)');
+    wireContainer(document.getElementById('m-door-buttons'), 'Все');
   }
 
   private syncHeaderHud(): void {
@@ -676,14 +807,22 @@ class BakuBusSimulatorApp {
 
   private syncQuickEnvButtons(): void {
     const tBtn = document.getElementById('btn-quick-time');
+    const mTimeBtn = document.getElementById('m-btn-env');
     const t = this.weatherSystem.getTimePreset();
     if (tBtn) {
       tBtn.textContent = t === 'dawn' ? '🌅 Рассвет' : t === 'day' ? '☀ День' : t === 'sunset' ? '🌇 Закат' : '🌙 Ночь';
     }
+    if (mTimeBtn) {
+      mTimeBtn.textContent = t === 'dawn' ? '🌅' : t === 'day' ? '☀' : t === 'sunset' ? '🌇' : '🌙';
+    }
     const wBtn = document.getElementById('btn-quick-weather');
+    const mWeatherBtn = document.getElementById('m-btn-weather-cycle');
     const w = this.weatherSystem.getWeather();
     if (wBtn) {
       wBtn.textContent = w === 'clear' ? '🌤 Ясно' : w === 'cloudy' ? '☁ Облачно' : w === 'fog' ? '🌫 Туман' : '🌧 Дождь';
+    }
+    if (mWeatherBtn) {
+      mWeatherBtn.textContent = w === 'clear' ? '🌤 Ясно' : w === 'cloudy' ? '☁ Обл.' : w === 'fog' ? '🌫 Туман' : '🌧 Дождь';
     }
   }
 
@@ -760,13 +899,26 @@ class BakuBusSimulatorApp {
     const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastFrameTs) / 1000));
     this.lastFrameTs = ts;
 
-    // 1. Gather driving inputs (PC Keyboard + Android Touch)
+    // 1. Gather driving inputs (PC Keyboard + Android Multi-Touch Buttons / Rotary Wheel)
     const isFreeCam = this.cameraSystem.getMode() === 'free';
     const throttle = !isFreeCam && (this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touchState.gas) ? 1 : 0;
     const brake = !isFreeCam && (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchState.brake) ? 1 : 0;
     const steerLeft = !isFreeCam && (this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.touchState.left) ? 1 : 0;
     const steerRight = !isFreeCam && (this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.touchState.right) ? 1 : 0;
-    const steer = steerLeft - steerRight;
+
+    if (this.touchWheelActive && this.touchWheelPointerId === null && Math.abs(this.touchWheelSteer) > 0.001) {
+      this.touchWheelSteer *= Math.exp(-dt * 7.5);
+      if (Math.abs(this.touchWheelSteer) < 0.005) this.touchWheelSteer = 0;
+      const wheelEl = document.getElementById('touch-wheel');
+      if (wheelEl) wheelEl.style.transform = `rotate(${(-this.touchWheelSteer * 165).toFixed(1)}deg)`;
+    }
+
+    const keyOrBtnSteer = steerLeft - steerRight;
+    const steer = isFreeCam
+      ? 0
+      : this.touchWheelActive && Math.abs(this.touchWheelSteer) > 0.01 && keyOrBtnSteer === 0
+        ? this.touchWheelSteer
+        : keyOrBtnSteer;
 
     const onboard = this.passengerSystem.getOnboardCount();
     const prevOdo = this.physicsSystem.getState().odometerKm;
@@ -1007,31 +1159,56 @@ class BakuBusSimulatorApp {
       if (el && el.textContent !== val) el.textContent = val;
     };
 
-    setTxt('hud-speed', String(Math.round(t.speedKmh)));
+    const speedStr = String(Math.round(t.speedKmh));
+    const energyIcon = this.currentModel.propulsion === 'electric' ? '⚡' : this.currentModel.propulsion === 'cng' ? '🔵' : '⛽';
+    const energyPct = `${Math.round(t.energyPercent)}%`;
+    const paxStr = `${t.passengersOnboard}/${t.passengerCapacity}`;
+    const aznStr = `${this.gameModeSystem.career.balanceAzn.toFixed(0)} ₼`;
+
+    setTxt('hud-speed', speedStr);
     setTxt('hud-energy-label', this.currentModel.propulsion === 'electric' ? '⚡ BAT' : this.currentModel.propulsion === 'cng' ? '🔵 CNG' : '⛽ DSL');
-    setTxt('hud-energy-val', `${Math.round(t.energyPercent)}%`);
+    setTxt('hud-energy-val', energyPct);
     setTxt('hud-air-val', `${t.airPressureBar.toFixed(1)} bar`);
-    setTxt('hud-pax-val', `${t.passengersOnboard}/${t.passengerCapacity}`);
-    setTxt('hud-azn-val', `${this.gameModeSystem.career.balanceAzn.toFixed(0)} ₼`);
+    setTxt('hud-pax-val', paxStr);
+    setTxt('hud-azn-val', aznStr);
     setTxt('hud-next-stop', nextStopAz);
     setTxt('hud-stop-dist', `${Math.round(distToStop)} m`);
     setTxt('hud-district', `📍 ${this.mapSystem.getNearestDistrict(x, z)}`);
     setTxt('hud-door-mode-tag', this.doorController.getConfig().autoMode ? 'Авто' : 'Ручной');
 
+    // Mobile inline telemetry strip (top bar)
+    setTxt('m-hud-speed', speedStr);
+    setTxt('m-hud-energy', `${energyIcon}${energyPct}`);
+    setTxt('m-hud-air', `💨${t.airPressureBar.toFixed(1)}`);
+    setTxt('m-hud-pax', `👥${paxStr}`);
+    setTxt('m-hud-azn', `💰${this.gameModeSystem.career.balanceAzn.toFixed(0)}₼`);
+
     const warnEl = document.getElementById('hud-warnings');
-    if (warnEl) {
-      if (t.warnings.length > 0) {
-        warnEl.textContent = `⚠ ${t.warnings.join(' • ')}`;
+    const mobileWarnEl = document.getElementById('mobile-warn-pill');
+    if (t.warnings.length > 0) {
+      const warnText = `⚠ ${t.warnings.join(' • ')}`;
+      if (warnEl) {
+        warnEl.textContent = warnText;
         warnEl.classList.add('warn');
-      } else {
+      }
+      if (mobileWarnEl) {
+        mobileWarnEl.textContent = warnText;
+        mobileWarnEl.classList.remove('hidden');
+      }
+    } else {
+      if (warnEl) {
         warnEl.textContent = 'W/S ГАЗ/ТОРМОЗ • A/D РУЛЬ • 1-4 ДВЕРИ • C КАМЕРА • SPACE РУЧНИК';
         warnEl.classList.remove('warn');
       }
+      if (mobileWarnEl) {
+        mobileWarnEl.classList.add('hidden');
+      }
     }
 
-    document.querySelectorAll('.gear-btn').forEach((b) => {
+    document.querySelectorAll('.gear-btn, .t-gear-btn[data-gear]').forEach((b) => {
       b.classList.toggle('active', (b as HTMLElement).dataset.gear === t.gear);
     });
+    document.getElementById('touch-handbrake')?.classList.toggle('handbrake-on', t.handbrake);
 
     document.querySelectorAll('[data-door-id]').forEach((b) => {
       const id = parseInt((b as HTMLElement).dataset.doorId!, 10);
@@ -1042,20 +1219,32 @@ class BakuBusSimulatorApp {
       }
     });
 
-    document.getElementById('btn-blinker-left')?.classList.toggle('active', t.leftBlinker);
-    document.getElementById('btn-blinker-right')?.classList.toggle('active', t.rightBlinker);
-    document.getElementById('btn-hazard')?.classList.toggle('active', t.hazardLights);
-    document.getElementById('btn-headlights')?.classList.toggle('active', t.headlights);
-    document.getElementById('btn-cabin-lights')?.classList.toggle('active', t.cabinLights);
-    document.getElementById('btn-wipers')?.classList.toggle('active', t.wipersActive);
-    document.getElementById('btn-kneel')?.classList.toggle('active', t.kneeling);
+    const switchMap: Record<string, boolean> = {
+      'btn-blinker-left': t.leftBlinker,
+      'btn-blinker-right': t.rightBlinker,
+      'btn-hazard': t.hazardLights,
+      'btn-headlights': t.headlights,
+      'btn-cabin-lights': t.cabinLights,
+      'btn-wipers': t.wipersActive,
+      'btn-kneel': t.kneeling,
+    };
+    for (const [id, active] of Object.entries(switchMap)) {
+      document.getElementById(id)?.classList.toggle('active', active);
+      document.querySelector(`#mobile-switch-drawer [data-proxy="${id}"]`)?.classList.toggle('active', active);
+    }
     document.getElementById('btn-handbrake')?.classList.toggle('active', t.handbrake);
 
     const mp3 = this.mp3System.getState();
     const curTrack = mp3.playlist[mp3.currentTrackIndex];
     setTxt('hud-mp3-mini', `🎵 ${curTrack?.title ?? 'Нет трека'} (${mp3.isPlaying ? 'Играет' : 'Пауза'})`);
+    const mp3Label = mp3.isPlaying ? '⏸ MP3' : '▶ MP3';
     const mp3Btn = document.getElementById('btn-mp3-quick');
-    if (mp3Btn) mp3Btn.textContent = mp3.isPlaying ? '⏸ MP3' : '▶ MP3';
+    if (mp3Btn) mp3Btn.textContent = mp3Label;
+    const mMp3Btn = document.getElementById('m-btn-mp3');
+    if (mMp3Btn) {
+      mMp3Btn.textContent = mp3Label;
+      mMp3Btn.classList.toggle('active', mp3.isPlaying);
+    }
 
     this.minimapRenderer.render(x, z, heading, this.routeSystem, this.trafficSystem);
   }
