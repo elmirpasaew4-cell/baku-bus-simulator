@@ -9,15 +9,16 @@ android {
 
     defaultConfig {
         applicationId = "az.bakubus.simulator"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-ultimate"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 2
+        versionName = "1.0.1-ultimate"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            isDebuggable = false
         }
         debug {
             isMinifyEnabled = false
@@ -35,6 +36,7 @@ android {
 
     lint {
         abortOnError = false
+        checkReleaseBuilds = false
     }
 }
 
